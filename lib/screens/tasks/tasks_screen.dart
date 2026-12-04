@@ -2,7 +2,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import '../../services/auth_service.dart';
 import '../../services/firestore_service.dart';
 
 class TasksScreen extends StatefulWidget {
@@ -17,9 +16,8 @@ class _TasksScreenState extends State<TasksScreen> {
 
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _tasksStream;
 
-  bool _isTesting = false;
-  String? _testResult;
-  final Set<String> _busyTaskIds = {};
+  final Set<String> _busyTaskIds = <String>{};
+  bool _savingTask = false;
 
   @override
   void initState() {
@@ -27,88 +25,262 @@ class _TasksScreenState extends State<TasksScreen> {
     _tasksStream = _firestoreService.watchMyTasks();
   }
 
-  Future<void> _signOut() async {
-    try {
-      await AuthService().signOut();
-    } catch (_) {
-      if (!mounted) return;
+  void _showMessage(String message) {
+    if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to log out. Please try again.'),
-        ),
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _errorMessage(Object error) {
+    if (error is FirebaseException) {
+      if (error.code == 'permission-denied') {
+        return 'Permission denied. Check your task access.';
+      }
+      if (error.code == 'unavailable') {
+        return 'Unable to connect to Firestore.';
+      }
+    }
+
+    if (error is ArgumentError || error is StateError) {
+      return error.toString().replaceFirst(
+        RegExp(r'^(Bad state|Invalid argument\(s\)):\s*'),
+        '',
       );
+    }
+
+    return 'Something went wrong. Please try again.';
+  }
+
+  String _formatDate(DateTime date) {
+    final local = date.toLocal();
+    final month = local.month.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    return '$month/$day/${local.year}';
+  }
+
+  Future<void> _showTaskDialog({
+    QueryDocumentSnapshot<Map<String, dynamic>>? task,
+  }) async {
+    if (_savingTask) return;
+
+    final data = task?.data();
+    final isEditing = task != null;
+
+    final titleController = TextEditingController(
+      text: data?['title'] as String? ?? '',
+    );
+
+    final descriptionController = TextEditingController(
+      text: data?['description'] as String? ?? '',
+    );
+
+    final formKey = GlobalKey<FormState>();
+
+    DateTime? selectedDueDate =
+        (data?['dueAt'] as Timestamp?)?.toDate();
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (dialogContext, setDialogState) {
+              return AlertDialog(
+                title: Text(
+                  isEditing ? 'Edit Task' : 'Create Task',
+                ),
+                content: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextFormField(
+                          controller: titleController,
+                          autofocus: true,
+                          maxLength: 120,
+                          decoration: const InputDecoration(
+                            labelText: 'Task title',
+                            hintText: 'Example: Study for exam',
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (value) {
+                            final title = value?.trim() ?? '';
+
+                            if (title.isEmpty) {
+                              return 'Please enter a task title.';
+                            }
+
+                            if (title.length > 120) {
+                              return 'Maximum 120 characters.';
+                            }
+
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: descriptionController,
+                          maxLength: 1000,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'Description (optional)',
+                            hintText: 'Add details about your task',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                selectedDueDate == null
+                                    ? 'No due date'
+                                    : 'Due: ${_formatDate(selectedDueDate!)}',
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Choose due date',
+                              icon: const Icon(
+                                Icons.calendar_month_outlined,
+                              ),
+                              onPressed: () async {
+                                final initialDate =
+                                    selectedDueDate ?? DateTime.now();
+
+                                final picked = await showDatePicker(
+                                  context: dialogContext,
+                                  initialDate: initialDate,
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime(2100),
+                                );
+
+                                if (picked != null) {
+                                  setDialogState(() {
+                                    selectedDueDate = picked;
+                                  });
+                                }
+                              },
+                            ),
+                            if (selectedDueDate != null)
+                              IconButton(
+                                tooltip: 'Remove due date',
+                                icon: const Icon(Icons.close),
+                                onPressed: () {
+                                  setDialogState(() {
+                                    selectedDueDate = null;
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () =>
+                        Navigator.of(dialogContext).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () {
+                      if (!formKey.currentState!.validate()) {
+                        return;
+                      }
+
+                      final title = titleController.text.trim();
+                      final description =
+                          descriptionController.text.trim();
+                      final dueAt = selectedDueDate;
+
+                      Navigator.of(dialogContext).pop();
+
+                      _saveTask(
+                        taskId: task?.id,
+                        title: title,
+                        description: description,
+                        dueAt: dueAt,
+                      );
+                    },
+                    child: Text(
+                      isEditing ? 'Save Changes' : 'Create',
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      await Future<void>.delayed(
+        const Duration(milliseconds: 300),
+      );
+
+      titleController.dispose();
+      descriptionController.dispose();
     }
   }
 
-  Future<void> _testFirestore() async {
-    if (_isTesting) return;
+  Future<void> _saveTask({
+    String? taskId,
+    required String title,
+    required String description,
+    DateTime? dueAt,
+  }) async {
+    if (_savingTask) return;
 
-    setState(() {
-      _isTesting = true;
-      _testResult = null;
-    });
+    setState(() => _savingTask = true);
+
+    if (taskId != null) {
+      _busyTaskIds.add(taskId);
+    }
 
     try {
-      await _firestoreService.createUserProfile();
+      if (taskId == null) {
+        await _firestoreService.createTask(
+          title: title,
+          description: description,
+          dueAt: dueAt,
+        );
 
-      final profile = await _firestoreService.getUserProfile();
+        _showMessage('Task created successfully!');
+      } else {
+        await _firestoreService.updateTask(
+          taskId: taskId,
+          title: title,
+          description: description,
+          dueAt: dueAt,
+        );
 
-      if (profile == null) {
-        throw StateError('User profile was not found.');
+        _showMessage('Task updated successfully!');
       }
-
-      final taskId = await _firestoreService.createTask(
-        title: 'FocusNFlow Firestore Test',
-        description: 'Testing Firestore integration',
-      );
-
-      if (!mounted) return;
-
-      setState(() {
-        _testResult =
-            'SUCCESS!\n\n'
-            'User profile created or found.\n'
-            'Profile read successfully.\n'
-            'Test task created.\n\n'
-            'Task ID: $taskId';
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Firestore test completed successfully!'),
-        ),
-      );
     } catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        _testResult = 'FIRESTORE TEST FAILED:\n\n$error';
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Firestore test failed. See details below.'),
-        ),
-      );
+      _showMessage(_errorMessage(error));
     } finally {
       if (mounted) {
         setState(() {
-          _isTesting = false;
+          _savingTask = false;
+          if (taskId != null) {
+            _busyTaskIds.remove(taskId);
+          }
         });
       }
     }
   }
 
-  Future<void> _updateTask({
+  Future<void> _toggleCompleted({
     required String taskId,
     required bool completed,
   }) async {
     if (_busyTaskIds.contains(taskId)) return;
 
-    setState(() {
-      _busyTaskIds.add(taskId);
-    });
+    setState(() => _busyTaskIds.add(taskId));
 
     try {
       await _firestoreService.setTaskCompleted(
@@ -116,33 +288,21 @@ class _TasksScreenState extends State<TasksScreen> {
         completed: completed,
       );
 
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            completed
-                ? 'Task marked as completed!'
-                : 'Task marked as incomplete!',
-          ),
-        ),
+      _showMessage(
+        completed
+            ? 'Task completed!'
+            : 'Task marked as pending.',
       );
     } catch (error) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to update task: $error')),
-      );
+      _showMessage(_errorMessage(error));
     } finally {
       if (mounted) {
-        setState(() {
-          _busyTaskIds.remove(taskId);
-        });
+        setState(() => _busyTaskIds.remove(taskId));
       }
     }
   }
 
-  Future<void> _confirmDeleteTask({
+  Future<void> _deleteTask({
     required String taskId,
     required String title,
   }) async {
@@ -150,210 +310,321 @@ class _TasksScreenState extends State<TasksScreen> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Delete task?'),
-          content: Text(
-            'Are you sure you want to delete "$title"? '
-            'This action cannot be undone.',
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete task?'),
+        content: Text(
+          'Delete "$title"? This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop(false);
-              },
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop(true);
-              },
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
     );
 
     if (confirmed != true || !mounted) return;
 
-    setState(() {
-      _busyTaskIds.add(taskId);
-    });
+    setState(() => _busyTaskIds.add(taskId));
 
     try {
       await _firestoreService.deleteTask(taskId);
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Task deleted successfully!'),
-        ),
-      );
+      _showMessage('Task deleted successfully!');
     } catch (error) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to delete task: $error'),
-        ),
-      );
+      _showMessage(_errorMessage(error));
     } finally {
       if (mounted) {
-        setState(() {
-          _busyTaskIds.remove(taskId);
-        });
+        setState(() => _busyTaskIds.remove(taskId));
       }
     }
   }
 
+  Widget _buildTaskCard(
+    QueryDocumentSnapshot<Map<String, dynamic>> task,
+  ) {
+    final data = task.data();
+
+    final title = data['title'] as String? ?? 'Untitled task';
+    final description = data['description'] as String? ?? '';
+    final completed = data['completed'] as bool? ?? false;
+    final dueAt = (data['dueAt'] as Timestamp?)?.toDate();
+
+    final isBusy = _busyTaskIds.contains(task.id);
+    final isOverdue = !completed &&
+        dueAt != null &&
+        DateTime(
+          dueAt.year,
+          dueAt.month,
+          dueAt.day,
+        ).isBefore(
+          DateTime(
+            DateTime.now().year,
+            DateTime.now().month,
+            DateTime.now().day,
+          ),
+        );
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          vertical: 6,
+          horizontal: 8,
+        ),
+        child: Row(
+          children: [
+            Checkbox(
+              value: completed,
+              onChanged: isBusy
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+
+                      _toggleCompleted(
+                        taskId: task.id,
+                        completed: value,
+                      );
+                    },
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      decoration: completed
+                          ? TextDecoration.lineThrough
+                          : null,
+                    ),
+                  ),
+                  if (description.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                  if (dueAt != null) ...[
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.event_outlined,
+                          size: 15,
+                          color: isOverdue
+                              ? Theme.of(context).colorScheme.error
+                              : null,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Due ${_formatDate(dueAt)}'
+                            '${isOverdue ? ' — Overdue' : ''}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isOverdue
+                                  ? Theme.of(context).colorScheme.error
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Task actions',
+              enabled: !isBusy && !_savingTask,
+              onSelected: (value) {
+                if (value == 'edit') {
+                  _showTaskDialog(task: task);
+                } else if (value == 'delete') {
+                  _deleteTask(
+                    taskId: task.id,
+                    title: title,
+                  );
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Text('Edit'),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Delete'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTaskSection({
+    required String title,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> tasks,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            '$title (${tasks.length})',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        if (tasks.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              title == 'Pending'
+                  ? 'No pending tasks.'
+                  : 'No completed tasks.',
+            ),
+          )
+        else
+          ...tasks.map(_buildTaskCard),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final user = AuthService().currentUser;
-
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.check_circle_outline,
-              color: Colors.green,
-              size: 80,
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'You are logged in!',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              user?.displayName ??
-                  user?.email ??
-                  'Authenticated user',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              user?.email ?? '',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            FilledButton.icon(
-              onPressed: _isTesting ? null : _testFirestore,
-              icon: const Icon(Icons.cloud_done),
-              label: Text(
-                _isTesting
-                    ? 'Testing Firestore...'
-                    : 'Test Firestore Connection',
-              ),
-            ),
-            if (_testResult != null) ...[
-              const SizedBox(height: 20),
-              SelectableText(
-                _testResult!,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _testResult!.startsWith('SUCCESS')
-                      ? Colors.green
-                      : Theme.of(context).colorScheme.error,
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'My Tasks',
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
               ),
+              FilledButton.icon(
+                onPressed: _savingTask
+                    ? null
+                    : () => _showTaskDialog(),
+                icon: _savingTask
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Icon(Icons.add),
+                label: const Text('Add'),
+              ),
             ],
-            const SizedBox(height: 32),
-            Text(
-              'My Firestore Tasks',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Organize your study tasks and track your progress.',
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _tasksStream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Text(
-                    'Unable to load tasks:\n${snapshot.error}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                  return Center(
+                    child: Text(
+                      'Unable to load tasks.\n'
+                      '${_errorMessage(snapshot.error!)}',
+                      textAlign: TextAlign.center,
                     ),
                   );
                 }
 
                 if (!snapshot.hasData) {
-                  return const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text('Loading tasks...'),
+                  return const Center(
+                    child: CircularProgressIndicator(),
                   );
                 }
 
-                final tasks = snapshot.data!.docs;
+                final tasks = snapshot.data!.docs.toList();
+
+                tasks.sort((a, b) {
+                  final aDue =
+                      (a.data()['dueAt'] as Timestamp?)?.toDate();
+                  final bDue =
+                      (b.data()['dueAt'] as Timestamp?)?.toDate();
+
+                  if (aDue == null && bDue == null) return 0;
+                  if (aDue == null) return 1;
+                  if (bDue == null) return -1;
+
+                  return aDue.compareTo(bDue);
+                });
+
+                final pending = tasks.where((task) {
+                  return task.data()['completed'] != true;
+                }).toList();
+
+                final completed = tasks.where((task) {
+                  return task.data()['completed'] == true;
+                }).toList();
 
                 if (tasks.isEmpty) {
-                  return const Text('No tasks found.');
+                  return const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.task_alt_outlined,
+                          size: 64,
+                        ),
+                        SizedBox(height: 12),
+                        Text(
+                          'No tasks yet.',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(height: 8),
+                        Text('Tap Add to create your first task.'),
+                      ],
+                    ),
+                  );
                 }
 
-                return Column(
-                  children: tasks.map((task) {
-                    final data = task.data();
-                    final title =
-                        data['title'] as String? ?? 'Untitled task';
-                    final completed =
-                        data['completed'] as bool? ?? false;
-                    final isBusy = _busyTaskIds.contains(task.id);
-
-                    return Card(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: CheckboxListTile(
-                              value: completed,
-                              onChanged: isBusy
-                                  ? null
-                                  : (value) {
-                                      if (value == null) return;
-                                      _updateTask(
-                                        taskId: task.id,
-                                        completed: value,
-                                      );
-                                    },
-                              title: Text(title),
-                              subtitle: Text(
-                                'Completed: $completed\n'
-                                'Task ID: ${task.id}',
-                              ),
-                              controlAffinity:
-                                  ListTileControlAffinity.leading,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete task',
-                            icon: const Icon(Icons.delete_outline),
-                            color: Theme.of(context).colorScheme.error,
-                            onPressed: isBusy
-                                ? null
-                                : () => _confirmDeleteTask(
-                                      taskId: task.id,
-                                      title: title,
-                                    ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                      ),
-                    );
-                  }).toList(),
+                return ListView(
+                  children: [
+                    _buildTaskSection(
+                      title: 'Pending',
+                      tasks: pending,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildTaskSection(
+                      title: 'Completed',
+                      tasks: completed,
+                    ),
+                  ],
                 );
               },
             ),
-            const SizedBox(height: 32),
-            OutlinedButton.icon(
-              onPressed: _signOut,
-              icon: const Icon(Icons.logout),
-              label: const Text('Log Out'),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

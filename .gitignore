@@ -46,3 +46,15 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+# Node.js dependencies
+node_modules/
+
+# Local environment files and API secrets
+.env
+.env.*
+!.env.example
+
+# Firebase local emulator data
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
