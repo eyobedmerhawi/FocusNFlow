@@ -1,7 +1,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import '../lib/services/study_plan_service.dart';
+import 'package:focus_n_flow/services/study_plan_service.dart';
 
 void main() {
   final service = StudyPlanService();
