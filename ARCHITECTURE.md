@@ -1,7 +1,7 @@
 
 # FocusNFlow — Architecture and Security Report
 
-**Developer:** Eyobed Merhawi  
+**Developer:** Eyobed Gebregziabher  
 **Course:** CSC 4360 — Mobile App Development  
 **University:** Georgia State University  
 **Semester:** Fall 2026  
