@@ -1,9 +1,9 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/firestore_service.dart';
+import 'study_timer_screen.dart';
 
 class GroupsScreen extends StatefulWidget {
   const GroupsScreen({super.key});
@@ -124,10 +124,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
 
                   Navigator.pop(dialogContext);
 
-                  _createGroup(
-                    name: name,
-                    description: description,
-                  );
+                  _createGroup(name: name, description: description);
                 }
               },
               child: const Text('Create'),
@@ -136,9 +133,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
         ),
       );
     } finally {
-      await Future<void>.delayed(
-        const Duration(milliseconds: 300),
-      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
 
       nameController.dispose();
       descriptionController.dispose();
@@ -194,9 +189,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
     }
   }
 
-  Widget _buildGroupCard(
-    QueryDocumentSnapshot<Map<String, dynamic>> group,
-  ) {
+  Widget _buildGroupCard(QueryDocumentSnapshot<Map<String, dynamic>> group) {
     final data = group.data();
 
     final name = data['name'] as String? ?? 'Unnamed Group';
@@ -270,22 +263,40 @@ class _GroupsScreenState extends State<GroupsScreen> {
                   const SizedBox(
                     width: 24,
                     height: 24,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 else
                   FilledButton.tonal(
                     onPressed: isCreator || (!isMember && isFull)
                         ? null
                         : () => _changeMembership(
-                              groupId: group.id,
-                              isMember: isMember,
-                            ),
+                            groupId: group.id,
+                            isMember: isMember,
+                          ),
                     child: Text(buttonLabel),
                   ),
               ],
             ),
+            if (isMember) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: isBusy
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => StudyTimerScreen(
+                              groupId: group.id,
+                              groupName: name,
+                            ),
+                          ),
+                        ),
+                  icon: const Icon(Icons.timer_outlined),
+                  label: const Text('Shared Study Timer'),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -308,15 +319,12 @@ class _GroupsScreenState extends State<GroupsScreen> {
                 ),
               ),
               FilledButton.icon(
-                onPressed:
-                    _creatingGroup ? null : _showCreateGroupDialog,
+                onPressed: _creatingGroup ? null : _showCreateGroupDialog,
                 icon: _creatingGroup
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                        ),
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.add),
                 label: const Text('Create'),
@@ -343,9 +351,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
                 }
 
                 if (!snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
+                  return const Center(child: CircularProgressIndicator());
                 }
 
                 final groups = snapshot.data!.docs;

@@ -38,6 +38,8 @@ service cloud.firestore {
       );
     }
 
+    // USER PROFILES
+
     match /users/{userId} {
       allow read, delete: if isOwner(userId);
 
@@ -57,6 +59,8 @@ service cloud.firestore {
           .affectedKeys().hasOnly(['displayName'])
         && request.resource.data.displayName is string;
     }
+
+    // TASKS
 
     match /tasks/{taskId} {
       allow read, delete: if signedIn()
@@ -78,6 +82,8 @@ service cloud.firestore {
             'title', 'description', 'dueAt', 'completed'
           ]);
     }
+
+    // STUDY ROOMS
 
     match /study_rooms/{roomId} {
       allow read: if signedIn();
@@ -135,6 +141,8 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // STUDY GROUPS
+
     match /study_groups/{groupId} {
       allow read: if signedIn();
 
@@ -189,11 +197,159 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // SHARED STUDY TIMER
+
+      match /timers/{timerId} {
+
+        function groupExists() {
+          return exists(
+            /databases/$(database)/documents/study_groups/$(groupId)
+          );
+        }
+
+        function groupData() {
+          return get(
+            /databases/$(database)/documents/study_groups/$(groupId)
+          ).data;
+        }
+
+        function isGroupMember() {
+          return signedIn()
+            && groupExists()
+            && groupData().memberIds.hasAny([request.auth.uid]);
+        }
+
+        function isGroupCreator() {
+          return isGroupMember()
+            && groupData().createdBy == request.auth.uid;
+        }
+
+        function validTimerFields() {
+          let data = request.resource.data;
+
+          return data.keys().hasOnly([
+            'status',
+            'durationSeconds',
+            'remainingSeconds',
+            'startedAt',
+            'updatedAt'
+          ])
+          && data.keys().hasAll([
+            'status',
+            'durationSeconds',
+            'remainingSeconds',
+            'startedAt',
+            'updatedAt'
+          ])
+          && data.status in ['idle', 'running', 'paused']
+          && data.durationSeconds is int
+          && data.durationSeconds == 1500
+          && data.remainingSeconds is int
+          && data.remainingSeconds >= 1
+          && data.remainingSeconds <= data.durationSeconds
+          && data.updatedAt == request.time
+          && (
+            (
+              data.status == 'running'
+              && data.startedAt is timestamp
+              && data.startedAt == request.time
+            )
+            ||
+            (
+              data.status == 'paused'
+              && data.startedAt == null
+            )
+            ||
+            (
+              data.status == 'idle'
+              && data.startedAt == null
+              && data.remainingSeconds == data.durationSeconds
+            )
+          );
+        }
+
+        function validInitialTimer() {
+          let data = request.resource.data;
+
+          return data.status == 'idle'
+            || (
+              data.status == 'running'
+              && data.remainingSeconds == data.durationSeconds
+            );
+        }
+
+        function validTimerTransition() {
+          let old = resource.data;
+          let next = request.resource.data;
+
+          return
+            // Reset
+            next.status == 'idle'
+
+            // Start a new session
+            || (
+              old.status == 'idle'
+              && next.status == 'running'
+              && next.remainingSeconds == next.durationSeconds
+            )
+
+            // Pause an active session
+            || (
+              old.status == 'running'
+              && next.status == 'paused'
+              && next.remainingSeconds <= old.remainingSeconds
+              && request.time <
+                old.startedAt + duration.value(
+                  old.remainingSeconds, 's'
+                )
+            )
+
+            // Resume a paused session
+            || (
+              old.status == 'paused'
+              && next.status == 'running'
+              && next.remainingSeconds == old.remainingSeconds
+            )
+
+            // Start again after the previous session expires
+            || (
+              old.status == 'running'
+              && next.status == 'running'
+              && request.time >=
+                old.startedAt + duration.value(
+                  old.remainingSeconds, 's'
+                )
+              && next.remainingSeconds == next.durationSeconds
+            );
+        }
+
+        allow get: if timerId == 'shared'
+          && isGroupMember();
+
+        allow list: if false;
+
+        allow create: if timerId == 'shared'
+          && isGroupCreator()
+          && validTimerFields()
+          && validInitialTimer();
+
+        allow update: if timerId == 'shared'
+          && isGroupCreator()
+          && validTimerFields()
+          && validTimerTransition();
+
+        allow delete: if false;
+      }
     }
+
+    // STUDY SESSIONS
 
     match /study_sessions/{sessionId} {
       allow read, write: if false;
     }
+
+    // DENY ALL OTHER ACCESS
 
     match /{document=**} {
       allow read, write: if false;
