@@ -1,4 +1,3 @@
-
 # FocusNFlow — AI Transparency Log
 
 ## Project Information
@@ -653,6 +652,28 @@ Technical documentation must distinguish implemented functionality, observed res
 
 ---
 
+### Entry 17 — Shared Study Timer Implementation and Verification
+
+**Date:** December 8, 2026
+
+**Tool:** ChatGPT
+
+**Prompt summary:** Assist with implementing a synchronized group timer, database authorization, runtime checks and automated tests.
+
+**AI contribution:** Generated service and interface code, proposed timestamp-based synchronization, security rules and test cases, and assisted with debugging.
+
+**Decision:** Accepted shared timestamp-based state rather than independent local timers or per-second database writes. Corrected the generated relative library import in the timer test to `package:focus_n_flow/services/study_timer_service.dart` after Flutter analysis reported `avoid_relative_lib_imports`.
+
+**Verification and learning:** The developer reported passing static analysis and the timer tests below. Server timestamps reduce synchronization drift but do not eliminate local clock differences. Generated code must follow project lint rules and be verified on devices.
+
+The shared study timer is available to members of a study group. The creator can start, pause, resume and reset a 25-minute session; other members can observe it. A Firestore document at `study_groups/{groupId}/timers/shared` stores status, durationSeconds, remainingSeconds, startedAt and updatedAt. Start and resume use server timestamps; clients calculate elapsed time locally instead of writing every second. Transactions and security rules restrict mutations to the creator and reads to members. Completion is derived locally rather than persisted as a completed status.
+
+Acceptance criteria: synchronized countdowns within two seconds under tested conditions, creator-only controls, and restoration after reconnect or reopening. Developer-reported results: 8/8 runtime, 7/7 two-device and 7/7 reconnect checks; 24/24 timer rules tests and 14/14 timer calculation tests. Evidence: commit [a9edf80](https://github.com/eyobedmerhawi/FocusNFlow/commit/a9edf80), issue #7, `lib/services/study_timer_service.dart`, `lib/screens/groups/study_timer_screen.dart`, `tests/study_timer.rules.test.cjs`, and `test/study_timer_service_test.dart`.
+
+Limitations: local clock differences can affect countdowns; pause uses the creator's local elapsed-time calculation. Offline clients may show cached state until reconnect, and offline membership revocation is not immediate. These checks do not establish universal synchronization or production-scale concurrency correctness.
+
+---
+
 ## 4. Runtime AI Feature Documentation
 
 ### 4.1 Model and Integration
@@ -866,13 +887,16 @@ The developer must be able to demonstrate the application's behavior and explain
 | AI fallback checks | 6/6 |
 | Outdated AI recommendation checks | 6/6 |
 | Improved AI runtime checks | 6/6 |
-| Total | 81/81 |
+| Shared timer security tests | 24/24 |
+| Shared timer calculation tests | 14/14 |
+| Shared timer runtime checks | 8/8 |
+| Two-device synchronization checks | 7/7 |
+| Reconnect and restoration checks | 7/7 |
+
 
 Summary:
 
-- Automated tests: 55.
-- Manual AI verification checks: 26.
-- Combined successful checks: 81.
+93 automated tests (68 Firestore and 25 Flutter) and 22 manual timer checks were reported passing across separate runs. Earlier documentation also records 26 manual AI checks; the complete individual AI checklists have not been independently reconstructed. These counts are not a single consolidated test run.
 
 These results do not establish comprehensive security, production readiness, or correctness across every possible application scenario.
 
@@ -939,6 +963,10 @@ A comprehensive third-party licensing audit was not performed.
 | Development checkpoints | GitHub commit history |
 
 ## 12. Outstanding Limitations
+
+- Conflict-free room reservations, group scheduling and stale occupancy handling are not fully implemented or verified.
+- AI recommendations are ranked study sessions, not a conflict-free time-block schedule; available-time budgeting, uncovered workload and infeasible-task fallback remain unverified.
+
 
 The current implementation and documentation do not establish:
 

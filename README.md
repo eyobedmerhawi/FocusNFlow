@@ -1,4 +1,3 @@
-
 # FocusNFlow
 
 A Flutter and Firebase campus study organizer with real-time collaboration, task management, and AI-assisted study planning.
@@ -51,6 +50,14 @@ FocusNFlow addresses this problem by combining collaborative study tools with pe
 - Real-time membership synchronization.
 - Membership capacity enforcement.
 - Protection against unauthorized membership changes.
+
+### Shared Study Timer
+
+The shared study timer is available to members of a study group. The creator can start, pause, resume and reset a 25-minute session; other members can observe it. A Firestore document at `study_groups/{groupId}/timers/shared` stores status, durationSeconds, remainingSeconds, startedAt and updatedAt. Start and resume use server timestamps; clients calculate elapsed time locally instead of writing every second. Transactions and security rules restrict mutations to the creator and reads to members. Completion is derived locally rather than persisted as a completed status.
+
+Acceptance criteria: synchronized countdowns within two seconds under tested conditions, creator-only controls, and restoration after reconnect or reopening. Developer-reported results: 8/8 runtime, 7/7 two-device and 7/7 reconnect checks; 24/24 timer rules tests and 14/14 timer calculation tests. Evidence: commit [a9edf80](https://github.com/eyobedmerhawi/FocusNFlow/commit/a9edf80), issue #7, `lib/services/study_timer_service.dart`, `lib/screens/groups/study_timer_screen.dart`, `tests/study_timer.rules.test.cjs`, and `test/study_timer_service_test.dart`.
+
+Limitations: local clock differences can affect countdowns; pause uses the creator's local elapsed-time calculation. Offline clients may show cached state until reconnect, and offline membership revocation is not immediate. These checks do not establish universal synchronization or production-scale concurrency correctness.
 
 ### Task Management
 
@@ -224,7 +231,7 @@ A five-task academic scenario was used to compare the deterministic baseline wit
 | Pending task coverage | 100% | 100% |
 | Total suggested minutes | 195 | 345 |
 | Unique priority scores | 3 | 5 |
-| Deadline label accuracy for dated tasks | 4/4 | Not fully measured |
+| Deadline label accuracy for dated tasks | Not separately measured | Not fully measured |
 
 The AI preserved all five tasks and differentiated tasks with similar deadlines using contextual information.
 
@@ -406,9 +413,14 @@ Sequential execution reduces interference between test files that share emulator
 | AI fallback testing | 6/6 |
 | Outdated AI recommendation testing | 6/6 |
 | Improved AI runtime testing | 6/6 |
-| Total | 81/81 |
+| Shared timer security tests | 24/24 |
+| Shared timer calculation tests | 14/14 |
+| Shared timer runtime checks | 8/8 |
+| Two-device synchronization checks | 7/7 |
+| Reconnect and restoration checks | 7/7 |
 
-The results represent 55 automated tests and 26 manual AI verification checks.
+
+93 automated tests (68 Firestore and 25 Flutter) and 22 manual timer checks were reported passing across separate runs. Earlier documentation also records 26 manual AI checks; the complete individual AI checklists have not been independently reconstructed. These counts are not a single consolidated test run.
 
 ### Security Test Coverage
 
@@ -472,6 +484,9 @@ Development activities included:
 GitHub commit history provides evidence of development checkpoints.
 
 ## Known Limitations
+
+- Conflict-free room reservations, group scheduling and stale occupancy handling are not fully implemented or verified.
+- AI recommendations are ranked study sessions, not a conflict-free time-block schedule; available-time budgeting, uncovered workload and infeasible-task fallback remain unverified.
 
 - AI-generated study durations are estimates.
 - AI advice may contain inaccurate or unsuitable recommendations.

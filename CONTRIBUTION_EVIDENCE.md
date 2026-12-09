@@ -1,4 +1,3 @@
-
 # FocusNFlow — Project Management and Contribution Evidence
 
 ## Project Information
@@ -50,7 +49,7 @@ AI development assistance is disclosed separately in AI_Usage_Log.md.
 
 ## 3. GitHub Development History
 
-As of December 8, 2026, the repository contained 13 commits across seven distinct commit dates.
+The earlier December 8, 2026 snapshot contained 13 commits across seven distinct commit dates. Additional commits followed; the table is not a complete current history.
 
 The recorded development history spans November 22 through December 8, 2026.
 
@@ -72,7 +71,9 @@ The recorded development history spans November 22 through December 8, 2026.
 | Dec 8 | Gemini, App Check, and regression testing | [7e6f29f](https://github.com/eyobedmerhawi/FocusNFlow/commit/7e6f29f) |
 | Dec 8 | README, architecture report, and AI transparency log | [0b14af6](https://github.com/eyobedmerhawi/FocusNFlow/commit/0b14af6) |
 
-### Commit Distribution
+Additional confirmed checkpoint: Dec 8 — shared study timer, [a9edf80](https://github.com/eyobedmerhawi/FocusNFlow/commit/a9edf80).
+
+### Commit Distribution (earlier snapshot)
 
 | Date | Commits |
 |---|---:|
@@ -93,11 +94,11 @@ The project contained 12 tracked GitHub issues as of December 8, 2026.
 
 | Status | Number |
 |---|---:|
-| Closed | 9 |
-| Open | 3 |
+| Closed | 10 |
+| Open | 2 |
 | Total | 12 |
 
-Issue closure rate: 75%.
+Reported issue closure rate after closing #7: 83.3%.
 
 Issue closure represents project management status and does not independently establish that every associated acceptance criterion has been satisfied.
 
@@ -111,7 +112,7 @@ Issue closure represents project management status and does not independently es
 | [#4](https://github.com/eyobedmerhawi/FocusNFlow/issues/4) | Study spaces | Done | 7463b18 |
 | [#5](https://github.com/eyobedmerhawi/FocusNFlow/issues/5) | Study groups | Done | 7463b18 |
 | [#6](https://github.com/eyobedmerhawi/FocusNFlow/issues/6) | Study session scheduling | Done; full acceptance criteria not verified | 7463b18 |
-| [#7](https://github.com/eyobedmerhawi/FocusNFlow/issues/7) | Shared study timer | Todo | Outstanding |
+| [#7](https://github.com/eyobedmerhawi/FocusNFlow/issues/7) | Shared study timer | Closed (developer confirmed) | a9edf80 |
 | [#8](https://github.com/eyobedmerhawi/FocusNFlow/issues/8) | Task manager | Done | 73116ab, 7463b18 |
 | [#9](https://github.com/eyobedmerhawi/FocusNFlow/issues/9) | AI-assisted study planner | Done | 7463b18, 7e6f29f |
 | [#10](https://github.com/eyobedmerhawi/FocusNFlow/issues/10) | Remaining Firebase services | Todo | Outstanding |
@@ -124,7 +125,7 @@ Related commits are mapped according to their recorded development activities. T
 
 Board name: FocusNFlow Development
 
-Snapshot date: December 8, 2026.
+Historical screenshot snapshot: December 8, 2026, before issue #7 was closed. The board columns below describe that earlier snapshot; current board column placement has not been rechecked.
 
 ### Todo — 2 Issues
 
@@ -244,6 +245,16 @@ Evidence:
 
 Final submission preparation remains in progress at the time of this snapshot.
 
+### Milestone 6 — Shared Study Timer
+
+December 8, 2026.
+
+The shared study timer is available to members of a study group. The creator can start, pause, resume and reset a 25-minute session; other members can observe it. A Firestore document at `study_groups/{groupId}/timers/shared` stores status, durationSeconds, remainingSeconds, startedAt and updatedAt. Start and resume use server timestamps; clients calculate elapsed time locally instead of writing every second. Transactions and security rules restrict mutations to the creator and reads to members. Completion is derived locally rather than persisted as a completed status.
+
+Acceptance criteria: synchronized countdowns within two seconds under tested conditions, creator-only controls, and restoration after reconnect or reopening. Developer-reported results: 8/8 runtime, 7/7 two-device and 7/7 reconnect checks; 24/24 timer rules tests and 14/14 timer calculation tests. Evidence: commit [a9edf80](https://github.com/eyobedmerhawi/FocusNFlow/commit/a9edf80), issue #7, `lib/services/study_timer_service.dart`, `lib/screens/groups/study_timer_screen.dart`, `tests/study_timer.rules.test.cjs`, and `test/study_timer_service_test.dart`.
+
+Limitations: local clock differences can affect countdowns; pause uses the creator's local elapsed-time calculation. Offline clients may show cached state until reconnect, and offline membership revocation is not immediate. These checks do not establish universal synchronization or production-scale concurrency correctness.
+
 ## 7. Testing Contributions
 
 | Verification Activity | Successful Checks |
@@ -256,9 +267,14 @@ Final submission preparation remains in progress at the time of this snapshot.
 | Manual AI fallback checks | 6 |
 | Manual outdated recommendation checks | 6 |
 | Manual improved AI runtime checks | 6 |
-| Total | 81 |
+| Shared timer security tests | 24 |
+| Shared timer calculation tests | 14 |
+| Shared timer runtime checks | 8 |
+| Two-device synchronization checks | 7 |
+| Reconnect and restoration checks | 7 |
 
-The verification activities include 55 automated tests and 26 manual checks.
+
+93 automated tests (68 Firestore and 25 Flutter) and 22 manual timer checks were reported passing across separate runs. Earlier documentation also records 26 manual AI checks; the complete individual AI checklists have not been independently reconstructed. These counts are not a single consolidated test run.
 
 Detailed testing procedures and limitations are documented in README.md and ARCHITECTURE.md.
 
@@ -266,7 +282,6 @@ Detailed testing procedures and limitations are documented in README.md and ARCH
 
 The following items remain outstanding or incompletely verified:
 
-- Shared study timer synchronization.
 - Remaining mandatory Firebase service integrations.
 - Conflict-free study room reservations.
 - Full study scheduling constraints and available-time budgeting.
@@ -293,7 +308,7 @@ Independent peer review and reviewed pull request evidence have not been establi
 
 ## 10. Supporting Evidence
 
-The following screenshots document the project management state:
+The following screenshots document the historical project management state before issue #7 closure:
 
 - evidence/project_management/01_Open_Issues.png
 - evidence/project_management/02_Closed_Issues.png

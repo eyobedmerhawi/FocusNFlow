@@ -1,4 +1,3 @@
-
 # FocusNFlow — Architecture and Security Report
 
 **Developer:** Eyobed Gebregziabher  
@@ -48,6 +47,8 @@ Important implementation files include:
 | `lib/services/study_plan_service.dart` | Deterministic study recommendations |
 | `lib/services/ai_study_plan_service.dart` | Gemini integration, validation, and fallback |
 | `lib/screens/planner/planner_screen.dart` | Weekly planner and recommendation interface |
+| `lib/services/study_timer_service.dart` | Shared timer transactions and countdown calculations |
+| `lib/screens/groups/study_timer_screen.dart` | Shared timer display and controls |
 | `lib/firebase_options.dart` | Firebase client configuration |
 | `firestore.rules` | Database authorization and validation |
 
@@ -88,6 +89,10 @@ flowchart TD
     DB --> TASKS[Personal Tasks]
     DB --> ROOMS[Study Rooms]
     DB --> GROUPS[Study Groups]
+    UI --> TIMER[Shared Timer Service]
+    TIMER --> RULES
+    DB --> STATE[Shared Timer State]
+    STATE --> UI
     DB --> USERS[User Profiles]
 
     TASKS --> PL
@@ -112,7 +117,7 @@ App Check is an additional attestation control. It does not replace authenticati
 
 ## 4. Logical Data Model
 
-The application manages four primary categories of persistent data.
+The application manages five primary categories of persistent data.
 
 The following table describes the logical data model rather than an exhaustive list of physical Firestore field names.
 
@@ -122,6 +127,7 @@ The following table describes the logical data model rather than an exhaustive l
 | Study Room | Room information, creator, membership, member count | Authorized room operations |
 | Study Group | Group information, creator, membership, member count | Authorized group operations |
 | Personal Task | Owner, title, description, deadline, completion status | Task owner only |
+| Shared Timer | Group-scoped status, duration, remaining time and timestamps | Member reads; creator writes |
 
 ### 4.1 Personal Task Relationships
 
@@ -399,6 +405,20 @@ App Check adds an application attestation mechanism that complements existing au
 - Release APK compatibility must be verified separately.
 - App Check does not replace user authentication or authorization.
 
+### ADR-08: Shared Timer State and Synchronization
+
+**Problem:** Group members need a synchronized focus session that survives navigation and reconnect.
+
+**Selected approach:** A shared Firestore state document, server timestamps, local countdown calculation and transactional creator controls.
+
+**Alternatives:** Independent local timers (rejected because state diverges) and per-second database writes (rejected because of unnecessary writes and network dependence).
+
+The shared study timer is available to members of a study group. The creator can start, pause, resume and reset a 25-minute session; other members can observe it. A Firestore document at `study_groups/{groupId}/timers/shared` stores status, durationSeconds, remainingSeconds, startedAt and updatedAt. Start and resume use server timestamps; clients calculate elapsed time locally instead of writing every second. Transactions and security rules restrict mutations to the creator and reads to members. Completion is derived locally rather than persisted as a completed status.
+
+Acceptance criteria: synchronized countdowns within two seconds under tested conditions, creator-only controls, and restoration after reconnect or reopening. Developer-reported results: 8/8 runtime, 7/7 two-device and 7/7 reconnect checks; 24/24 timer rules tests and 14/14 timer calculation tests. Evidence: commit [a9edf80](https://github.com/eyobedmerhawi/FocusNFlow/commit/a9edf80), issue #7, `lib/services/study_timer_service.dart`, `lib/screens/groups/study_timer_screen.dart`, `tests/study_timer.rules.test.cjs`, and `test/study_timer_service_test.dart`.
+
+Limitations: local clock differences can affect countdowns; pause uses the creator's local elapsed-time calculation. Offline clients may show cached state until reconnect, and offline membership revocation is not immediate. These checks do not establish universal synchronization or production-scale concurrency correctness.
+
 ## 7. Security Architecture
 
 ### 7.1 Trust Boundaries
@@ -581,7 +601,9 @@ Full offline recovery and production-scale concurrency behavior have not been es
 | Study Groups security rules | 14/14 |
 | Task Management security rules | 17/17 |
 | Baseline study recommendation tests | 11/11 |
-| Total | 55/55 |
+| Shared timer security rules | 24/24 |
+| Shared timer calculation tests | 14/14 |
+| Total | 93/93 |
 
 ### 12.2 Manual AI Verification
 
@@ -593,9 +615,16 @@ Full offline recovery and production-scale concurrency behavior have not been es
 | Improved AI runtime testing | 6/6 |
 | Total | 26/26 |
 
-The combined results represent 81 successful checks.
+93 automated tests (68 Firestore and 25 Flutter) and 22 manual timer checks were reported passing across separate runs. Earlier documentation also records 26 manual AI checks; the complete individual AI checklists have not been independently reconstructed. These counts are not a single consolidated test run.
 
-Only 55 of these checks are automated tests.
+### Manual timer verification
+
+| Category | Passed |
+|---|---:|
+| Shared timer runtime checks | 8/8 |
+| Two-device synchronization checks | 7/7 |
+| Reconnect and restoration checks | 7/7 |
+
 
 ### 12.3 Reproducible Commands
 
@@ -623,7 +652,7 @@ Firestore security tests execute sequentially to reduce interference between tes
 
 During regression review, a test file containing duplicated study group tests was corrected to contain the intended study room capacity and membership validation tests.
 
-The corrected test suite completed with 44 passing Firestore tests.
+The earlier corrected suite completed with 44 passing Firestore tests; 24 additional timer rules tests were subsequently reported passing.
 
 Expected permission-denied messages during negative tests represent successful rejection of unauthorized operations.
 
@@ -651,6 +680,7 @@ The completed testing does not establish:
 | Planner integration | `lib/screens/planner/planner_screen.dart` |
 | Flutter automated tests | `test/` |
 | Firestore security tests | `tests/` |
+| Shared timer checkpoint | [a9edf80](https://github.com/eyobedmerhawi/FocusNFlow/commit/a9edf80); issue #7 |
 | Development history | GitHub commit history |
 | Core feature checkpoint | Git commit `7463b18` |
 | AI development checkpoint | Git commit titled "Day 5: Complete Gemini AI study planning, App Check, and regression testing" |
@@ -680,6 +710,10 @@ https://github.com/eyobedmerhawi/FocusNFlow
 Unverified services are not claimed as completed integrations.
 
 ## 15. Future Architectural Improvements
+
+- Conflict-free room reservations, group scheduling and stale occupancy handling are not fully implemented or verified.
+- AI recommendations are ranked study sessions, not a conflict-free time-block schedule; available-time budgeting, uncovered workload and infeasible-task fallback remain unverified.
+
 
 Future development should prioritize:
 
